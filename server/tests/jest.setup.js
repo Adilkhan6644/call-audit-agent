@@ -21,3 +21,10 @@ process.env.MONGODB_URI = toTestUri(process.env.MONGODB_URI);
 const dbName = process.env.MONGODB_URI.match(/\/([^/?]+)(\?|$)/)[1];
 // eslint-disable-next-line no-console
 console.log(`[tests] MONGODB_URI redirected to database: ${dbName}`);
+
+// generalLimiter runs before auth, so it's keyed by IP — every request in a
+// test file shares one counter against supertest's loopback address. .env's
+// real production limits are easy for a single test file to exceed; tests
+// are exercising request handling, not rate-limiting, so give them headroom.
+process.env.RATE_LIMIT_MAX = '100000';
+process.env.AUDIT_RATE_LIMIT_MAX = '100000';

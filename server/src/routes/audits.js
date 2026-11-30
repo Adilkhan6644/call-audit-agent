@@ -5,7 +5,7 @@ const authenticate = require('../middleware/auth');
 const { AppError, NotFoundError, ConflictError } = require('../errors');
 const { getOwnRecording } = require('../services/recordings');
 const { getVisibleCategory } = require('../services/categories');
-const { runAuditPipeline } = require('../services/auditPipeline');
+const { runTranscribeStage, runScoreStage } = require('../services/auditPipeline');
 const { getOrSeedActiveInstruction } = require('../services/auditInstructions');
 const { buildAuditJobsCsv } = require('../services/csvExport');
 const { buildAuditJobsPdf } = require('../services/pdfExport');
@@ -40,7 +40,7 @@ async function getOwnAuditJob(jobId, currentUser) {
  *               categoryId: { type: string }
  *               recordingId: { type: string }
  *     responses:
- *       201: { description: Created (completed or failed — pipeline runs synchronously) }
+ *       201: { description: Created (transcribed or failed — transcription runs synchronously; call POST /audits/{id}/score next to get a score) }
  *       409: { description: An audit is already running for this recording }
  */
 router.post('/audits', auditLimiter, async (req, res) => {
@@ -72,8 +72,35 @@ router.post('/audits', auditLimiter, async (req, res) => {
     ownerId: req.user._id,
   });
 
-  const completedJob = await runAuditPipeline(job, recording);
-  res.status(201).json(completedJob);
+  const transcribedJob = await runTranscribeStage(job, recording);
+  res.status(201).json(transcribedJob);
+});
+
+/**
+ * @openapi
+ * /audits/{id}/score:
+ *   post:
+ *     tags: [Audits]
+ *     summary: Score an already-transcribed audit job
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: OK (completed or failed — pipeline runs synchronously) }
+ *       404: { description: Not found or not owned }
+ *       409: { description: Job isn't in a transcribed state (already scored, still running, or failed) }
+ */
+router.post('/audits/:id/score', auditLimiter, async (req, res) => {
+  const job = await getOwnAuditJob(req.params.id, req.user);
+  if (job.status !== 'transcribed') {
+    throw new ConflictError(`Job must be transcribed before scoring (current status: ${job.status})`);
+  }
+
+  const scoredJob = await runScoreStage(job);
+  res.json(scoredJob);
 });
 
 /**
@@ -86,7 +113,7 @@ router.post('/audits', auditLimiter, async (req, res) => {
  *     parameters:
  *       - in: query
  *         name: status
- *         schema: { type: string, enum: [pending, processing, completed, failed] }
+ *         schema: { type: string, enum: [pending, processing, transcribed, completed, failed] }
  *       - in: query
  *         name: categoryId
  *         schema: { type: string }

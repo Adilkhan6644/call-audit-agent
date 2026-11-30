@@ -26,4 +26,27 @@ describe('StatusPipeline', () => {
     expect(classes[1]).toContain('failed')
     expect(classes[2]).not.toContain('failed')
   })
+
+  it('marks Queued and Transcribing done, Scoring untouched, once transcribed', () => {
+    const { container } = render(<StatusPipeline status="transcribed" />)
+    const classes = stageClasses(container)
+    expect(classes[0]).toContain('done')
+    expect(classes[1]).toContain('done')
+    expect(classes[2]).not.toContain('done')
+    expect(classes[2]).not.toContain('active')
+  })
+
+  it('marks Scoring active (not Transcribing) when processing with a transcript already saved', () => {
+    const { container } = render(<StatusPipeline status="processing" hasTranscript />)
+    const classes = stageClasses(container)
+    expect(classes[1]).toContain('done')
+    expect(classes[2]).toContain('active')
+  })
+
+  it('marks Transcribing active when processing with no transcript yet', () => {
+    const { container } = render(<StatusPipeline status="processing" hasTranscript={false} />)
+    const classes = stageClasses(container)
+    expect(classes[1]).toContain('active')
+    expect(classes[2]).not.toContain('active')
+  })
 })

@@ -63,10 +63,11 @@ describe('usage tracking', () => {
     const before = await request(app).get('/usage').set(headers);
     expect(before.body.total).toBe(0);
 
-    await request(app)
+    const created = await request(app)
       .post('/audits')
       .set(headers)
       .send({ categoryId: category.body._id, recordingId: recording.body._id });
+    await request(app).post(`/audits/${created.body._id}/score`).set(headers);
 
     const after = await request(app).get('/usage').set(headers);
     expect(after.body.total).toBe(1);

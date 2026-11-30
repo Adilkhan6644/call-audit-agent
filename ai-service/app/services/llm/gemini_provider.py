@@ -2,7 +2,7 @@ import httpx
 
 from app.services.llm.base import StructuredAuditResult
 from app.services.llm.errors import classify_provider_failure
-from app.services.llm.prompt import SYSTEM_PROMPT, build_user_prompt, parse_audit_json
+from app.services.llm.prompt import SYSTEM_PROMPT, build_structured_result, build_user_prompt, parse_audit_json
 
 
 class GeminiLlmProvider:
@@ -27,9 +27,4 @@ class GeminiLlmProvider:
             raise classify_provider_failure("Gemini", response)
 
         content = response.json()["candidates"][0]["content"]["parts"][0]["text"]
-        data = parse_audit_json(content)
-        return StructuredAuditResult(
-            summary=data.get("summary", ""),
-            score=data.get("score", 0),
-            findings=data.get("findings", []),
-        )
+        return build_structured_result(parse_audit_json(content))

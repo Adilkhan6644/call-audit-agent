@@ -1,22 +1,23 @@
 import Icon from './icons'
 
 /**
- * Visual-only split of the backend's single "processing" state into two
- * stages, based on the pipeline's known internal order (transcribe then
- * score) — the backend has no separate status for each. See
- * FRONTEND_PLAN.md "Open questions".
+ * The backend now genuinely has two sequential stages (POST /audits
+ * transcribes, POST /audits/:id/score scores), so this reads the job's real
+ * status instead of guessing from elapsed time. `hasTranscript` disambiguates
+ * the two "processing" moments — transcribing (no transcript yet) vs scoring
+ * (transcript already saved, score pending).
  */
 const STAGES = ['Queued', 'Transcribing', 'Scoring', 'Complete']
 
-export default function StatusPipeline({ status, elapsedMs = 0 }) {
+export default function StatusPipeline({ status, hasTranscript = false }) {
   const failed = status === 'failed'
-  // Rough split of the processing window so "Scoring" lights up partway through.
-  const processingStageIndex = status === 'processing' ? (elapsedMs < 4000 ? 1 : 2) : null
+  const processingStageIndex = status === 'processing' ? (hasTranscript ? 2 : 1) : null
 
   function stageState(index) {
     if (failed) return index <= 1 ? 'failed' : ''
     if (status === 'completed') return 'done'
     if (status === 'pending') return index === 0 ? 'active' : ''
+    if (status === 'transcribed') return index <= 1 ? 'done' : ''
     if (status === 'processing') {
       if (index < processingStageIndex) return 'done'
       if (index === processingStageIndex) return 'active'

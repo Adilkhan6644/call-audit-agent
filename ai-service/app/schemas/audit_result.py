@@ -7,6 +7,19 @@ class AuditResultSchema(BaseModel):
     summary: str
     score: float
     findings: list[str] = []
+    reason_for_call: str = ""
+    key_issues: list[str] = []
+    pain_points: list[str] = []
+    resolution: str = ""
+    sentiment: str = "neutral"
+    outcomes: list[str] = []
+    strengths: list[str] = []
+    weaknesses: list[str] = []
+    missed_opportunities: list[str] = []
+    topics: list[str] = []
+    agent_name: str = ""
+    customer_name: str = ""
+    customer_phone: str = ""
 
     model_config = {"extra": "forbid"}
 

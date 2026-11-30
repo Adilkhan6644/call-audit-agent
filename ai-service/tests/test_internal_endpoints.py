@@ -113,7 +113,24 @@ def test_audit_returns_schema_valid_result(monkeypatch):
         headers=_headers(),
     )
     assert response.status_code == 200
-    assert response.json() == {"summary": "ok", "score": 0.9, "findings": ["good call"]}
+    assert response.json() == {
+        "summary": "ok",
+        "score": 0.9,
+        "findings": ["good call"],
+        "reason_for_call": "",
+        "key_issues": [],
+        "pain_points": [],
+        "resolution": "",
+        "sentiment": "neutral",
+        "outcomes": [],
+        "strengths": [],
+        "weaknesses": [],
+        "missed_opportunities": [],
+        "topics": [],
+        "agent_name": "",
+        "customer_name": "",
+        "customer_phone": "",
+    }
 
 
 def test_audit_returns_429_with_quota_exceeded_code_when_provider_is_out_of_credits(monkeypatch):

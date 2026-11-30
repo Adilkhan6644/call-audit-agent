@@ -2,7 +2,13 @@ import httpx
 
 from app.services.llm.base import StructuredAuditResult
 from app.services.llm.errors import classify_provider_failure
-from app.services.llm.prompt import SYSTEM_PROMPT, build_user_prompt, parse_audit_json, truncate_transcript
+from app.services.llm.prompt import (
+    SYSTEM_PROMPT,
+    build_structured_result,
+    build_user_prompt,
+    parse_audit_json,
+    truncate_transcript,
+)
 
 
 class GroqLlmProvider:
@@ -31,9 +37,4 @@ class GroqLlmProvider:
             raise classify_provider_failure("Groq", response)
 
         content = response.json()["choices"][0]["message"]["content"]
-        data = parse_audit_json(content)
-        return StructuredAuditResult(
-            summary=data.get("summary", ""),
-            score=data.get("score", 0),
-            findings=data.get("findings", []),
-        )
+        return build_structured_result(parse_audit_json(content))

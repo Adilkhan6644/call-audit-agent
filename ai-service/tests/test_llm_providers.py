@@ -9,7 +9,7 @@ from app.services.llm.gemini_provider import GeminiLlmProvider
 from app.services.llm.groq_provider import GroqLlmProvider
 from app.services.llm.mock import MockLlmProvider
 from app.services.llm.openai_provider import OpenAiLlmProvider
-from app.services.llm.prompt import parse_audit_json, truncate_transcript
+from app.services.llm.prompt import build_structured_result, parse_audit_json, truncate_transcript
 
 
 def test_factory_returns_requested_provider_explicitly():
@@ -42,6 +42,61 @@ def test_parse_audit_json_extracts_object_wrapped_in_markdown_fences():
 def test_parse_audit_json_raises_app_error_on_non_json():
     with pytest.raises(AppError):
         parse_audit_json("not json at all")
+
+
+def test_build_structured_result_fills_defaults_for_missing_fields():
+    result = build_structured_result({"summary": "ok", "score": 5, "findings": []})
+
+    assert result.reason_for_call == ""
+    assert result.key_issues == []
+    assert result.pain_points == []
+    assert result.resolution == ""
+    assert result.sentiment == "neutral"
+    assert result.outcomes == []
+    assert result.strengths == []
+    assert result.weaknesses == []
+    assert result.missed_opportunities == []
+    assert result.topics == []
+    assert result.agent_name == ""
+    assert result.customer_name == ""
+    assert result.customer_phone == ""
+
+
+def test_build_structured_result_passes_through_structured_fields():
+    result = build_structured_result(
+        {
+            "summary": "ok",
+            "score": 5,
+            "findings": [],
+            "reason_for_call": "billing dispute",
+            "key_issues": ["unresolved balance"],
+            "pain_points": ["bounced emails"],
+            "resolution": "callback promised",
+            "sentiment": "negative",
+            "outcomes": ["callback scheduled"],
+            "strengths": ["stayed calm"],
+            "weaknesses": ["did not verify identity"],
+            "missed_opportunities": ["could have offered a payment plan"],
+            "topics": ["billing"],
+            "agent_name": "Marina",
+            "customer_name": "Myra",
+            "customer_phone": "555-0100",
+        }
+    )
+
+    assert result.reason_for_call == "billing dispute"
+    assert result.key_issues == ["unresolved balance"]
+    assert result.pain_points == ["bounced emails"]
+    assert result.resolution == "callback promised"
+    assert result.sentiment == "negative"
+    assert result.outcomes == ["callback scheduled"]
+    assert result.strengths == ["stayed calm"]
+    assert result.weaknesses == ["did not verify identity"]
+    assert result.missed_opportunities == ["could have offered a payment plan"]
+    assert result.topics == ["billing"]
+    assert result.agent_name == "Marina"
+    assert result.customer_name == "Myra"
+    assert result.customer_phone == "555-0100"
 
 
 def test_truncate_transcript_leaves_short_transcripts_untouched():

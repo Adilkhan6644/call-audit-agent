@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { listCategories } from '../api/categories'
 import { listRecordings } from '../api/recordings'
-import { runAudit } from '../api/audits'
+import { runAudit, scoreAudit } from '../api/audits'
 import StatusPipeline from '../components/StatusPipeline'
-import ScoreBadge from '../components/ScoreBadge'
-import FindingsList from '../components/FindingsList'
+import AuditResultPanel from '../components/AuditResultPanel'
+import TranscriptView from '../components/TranscriptView'
+import AuditInsightsSidebar from '../components/AuditInsightsSidebar'
 
 export default function NewAudit() {
   const [params] = useSearchParams()
@@ -14,42 +15,42 @@ export default function NewAudit() {
   const [categoryId, setCategoryId] = useState('')
   const [recordingId, setRecordingId] = useState(params.get('recordingId') || '')
   const [running, setRunning] = useState(false)
-  const [elapsedMs, setElapsedMs] = useState(0)
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
-  const tickRef = useRef(null)
+  const [tab, setTab] = useState('result')
 
   useEffect(() => {
     listCategories().then(setCategories).catch(() => {})
     listRecordings().then(setRecordings).catch(() => {})
   }, [])
 
-  useEffect(() => () => clearInterval(tickRef.current), [])
-
   async function handleRun(e) {
     e.preventDefault()
     setError(null)
     setResult(null)
+    setTab('transcript')
     setRunning(true)
-    setElapsedMs(0)
-    const startedAt = Date.now()
-    tickRef.current = setInterval(() => setElapsedMs(Date.now() - startedAt), 200)
     try {
-      // POST /audits runs the whole pipeline synchronously — the response IS
-      // the final state. There's no intermediate status to poll for; the
-      // pipeline stages shown below while this is in flight are a cosmetic
-      // approximation (see FRONTEND_PLAN.md "Open questions").
-      const job = await runAudit(categoryId, recordingId)
-      setResult(job)
+      // Stage 1: transcribe. Shows the transcript as soon as it's ready.
+      const transcribedJob = await runAudit(categoryId, recordingId)
+      setResult(transcribedJob)
+
+      // Stage 2: score, automatically, right after — no extra click needed.
+      // Stays on the Transcript tab the user is already looking at; they
+      // switch to Summary themselves once the score is ready.
+      if (transcribedJob.status === 'transcribed') {
+        const scoredJob = await scoreAudit(transcribedJob._id)
+        setResult(scoredJob)
+      }
     } catch (err) {
       setError(err)
     } finally {
-      clearInterval(tickRef.current)
       setRunning(false)
     }
   }
 
-  const displayStatus = result?.status || (running ? 'processing' : null)
+  const displayStatus = result?.status || (running ? 'pending' : null)
+  const hasTranscript = !!result?.transcript
 
   return (
     <div>
@@ -82,17 +83,36 @@ export default function NewAudit() {
 
       {displayStatus && (
         <div className="panel" style={{ marginBottom: 16 }}>
-          <StatusPipeline status={displayStatus} elapsedMs={elapsedMs} />
+          <StatusPipeline status={displayStatus} hasTranscript={hasTranscript} />
         </div>
       )}
 
-      {result?.status === 'completed' && result.result && (
-        <div className="panel">
-          <div className="label" style={{ marginBottom: 8 }}>RESULT</div>
-          <ScoreBadge score={result.result.score} variant="gauge" />
-          <p>{result.result.summary}</p>
-          <FindingsList findings={result.result.findings} />
+      {result?.status === 'completed' && result.result ? (
+        <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
+          <AuditInsightsSidebar result={result.result} />
+
+          <div className="panel" style={{ flex: 1, minWidth: 0 }}>
+            {hasTranscript && (
+              <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+                <button className={tab === 'result' ? '' : 'ghost-button'} onClick={() => setTab('result')}>Summary</button>
+                <button className={tab === 'transcript' ? '' : 'ghost-button'} onClick={() => setTab('transcript')}>Transcript</button>
+              </div>
+            )}
+
+            {tab === 'transcript' && hasTranscript ? (
+              <TranscriptView recordingId={result.recordingId} transcript={result.transcript} />
+            ) : (
+              <AuditResultPanel result={result.result} showInsights={false} />
+            )}
+          </div>
         </div>
+      ) : (
+        hasTranscript && (
+          <div className="panel">
+            <div className="label" style={{ marginBottom: 8 }}>TRANSCRIPT</div>
+            <TranscriptView recordingId={result.recordingId} transcript={result.transcript} />
+          </div>
+        )
       )}
 
       {result?.status === 'failed' && (

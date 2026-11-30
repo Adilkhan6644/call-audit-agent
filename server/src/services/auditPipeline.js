@@ -5,13 +5,10 @@ const { recordUsage } = require('./usage');
 const { raiseProviderQuotaAlert } = require('./adminAlerts');
 
 /**
- * Runs transcribe -> audit -> persist for a freshly-created pending job, and
- * returns it in its terminal state. No partial result is ever persisted —
- * either the validated AI result lands with status "completed", or status
- * becomes "failed" with a sanitized message (never the raw provider error,
- * which could include transcript content).
+ * Stage 1: transcribe only. Lands the job on "transcribed" (transcript
+ * visible, not yet scored) or "failed" — never a partial transcript.
  */
-async function runAuditPipeline(job, recording) {
+async function runTranscribeStage(job, recording) {
   job.status = 'processing';
   await job.save();
 
@@ -23,8 +20,31 @@ async function runAuditPipeline(job, recording) {
       recording.contentType
     );
 
+    job.status = 'transcribed';
+    job.transcript = transcriptResult;
+    await job.save();
+  } catch {
+    job.status = 'failed';
+    job.errorMessage = 'Audit processing failed';
+    job.completedAt = new Date();
+    await job.save();
+  }
+
+  return job;
+}
+
+/**
+ * Stage 2: score an already-transcribed job. Same no-partial-result rule as
+ * before — either a validated result lands with status "completed", or
+ * status becomes "failed" with a sanitized message.
+ */
+async function runScoreStage(job) {
+  job.status = 'processing';
+  await job.save();
+
+  try {
     const instruction = await AuditInstruction.findById(job.instructionId);
-    const auditResult = await aiServiceClient.audit(transcriptResult.text, instruction.content);
+    const auditResult = await aiServiceClient.audit(job.transcript.text, instruction.content);
 
     job.status = 'completed';
     job.result = auditResult;
@@ -47,4 +67,4 @@ async function runAuditPipeline(job, recording) {
   return job;
 }
 
-module.exports = { runAuditPipeline };
+module.exports = { runTranscribeStage, runScoreStage };

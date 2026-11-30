@@ -2,6 +2,7 @@ import json
 import re
 
 from app.core.exceptions import AppError
+from app.services.llm.base import StructuredAuditResult
 
 SYSTEM_PROMPT = (
     "You are an automated call-quality auditor. You will be given a category's "
@@ -30,8 +31,31 @@ SYSTEM_PROMPT = (
     "how many rubric items were technically touched.\n\n"
     "If the transcript is too short, garbled, or one-sided to judge fairly, "
     "say so in the summary and score conservatively rather than guessing.\n\n"
+    "Also extract, from the same transcript: reason_for_call (one sentence — "
+    "why the customer called), key_issues (a short list of the concrete "
+    "problems or topics raised), pain_points (a short list of what "
+    "frustrated or concerned the customer specifically), resolution (one "
+    "sentence — what was actually resolved or agreed, or that nothing was "
+    "resolved), and sentiment (the customer's overall mood: \"positive\", "
+    "\"neutral\", or \"negative\"). Leave a list empty if the call has "
+    "nothing to put in it — do not invent entries.\n\n"
+    "Also extract: outcomes (concrete things that resulted from this call — "
+    "a ticket filed, a callback promised, a refund issued), strengths (what "
+    "the agent did well), weaknesses (what the agent handled poorly — "
+    "distinct from missed_opportunities below), missed_opportunities "
+    "(realistic actions the agent could have taken but didn't, per the "
+    "context rule above), and topics (short tags for what was discussed, "
+    "e.g. \"billing\", \"cancellation\"). Also try to identify, only if "
+    "actually stated in the transcript: agent_name, customer_name, and "
+    "customer_phone — leave any of these as an empty string if not stated; "
+    "never guess or invent a name or number.\n\n"
     "Respond with ONLY a JSON object of the exact shape "
-    '{"summary": string, "score": number, "findings": string[]} and nothing '
+    '{"summary": string, "score": number, "findings": string[], '
+    '"reason_for_call": string, "key_issues": string[], "pain_points": '
+    'string[], "resolution": string, "sentiment": string, "outcomes": '
+    'string[], "strengths": string[], "weaknesses": string[], '
+    '"missed_opportunities": string[], "topics": string[], "agent_name": '
+    'string, "customer_name": string, "customer_phone": string} and nothing '
     "else — no markdown, no code fences, no extra keys."
 )
 
@@ -67,6 +91,28 @@ def truncate_transcript(transcript: str, max_tokens: int) -> str:
         f"[...{omitted} characters omitted from the middle of this transcript "
         "to fit the model's context window...]\n\n"
         f"{transcript[-half:]}"
+    )
+
+
+def build_structured_result(data: dict) -> StructuredAuditResult:
+    """Shared across every provider so the new structured-summary fields are added in one place."""
+    return StructuredAuditResult(
+        summary=data.get("summary", ""),
+        score=data.get("score", 0),
+        findings=data.get("findings", []),
+        reason_for_call=data.get("reason_for_call", ""),
+        key_issues=data.get("key_issues", []),
+        pain_points=data.get("pain_points", []),
+        resolution=data.get("resolution", ""),
+        sentiment=data.get("sentiment", "neutral"),
+        outcomes=data.get("outcomes", []),
+        strengths=data.get("strengths", []),
+        weaknesses=data.get("weaknesses", []),
+        missed_opportunities=data.get("missed_opportunities", []),
+        topics=data.get("topics", []),
+        agent_name=data.get("agent_name", ""),
+        customer_name=data.get("customer_name", ""),
+        customer_phone=data.get("customer_phone", ""),
     )
 
 

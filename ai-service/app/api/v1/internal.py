@@ -62,5 +62,22 @@ def audit(payload: AuditRequestIn) -> AuditResultSchema:
     provider = get_llm_provider(api_key_override=payload.api_key_override)
     result = call_with_retry(provider.audit, payload.transcript, payload.instructions)
     return validate_audit_result(
-        {"summary": result.summary, "score": result.score, "findings": result.findings}
+        {
+            "summary": result.summary,
+            "score": result.score,
+            "findings": result.findings,
+            "reason_for_call": result.reason_for_call,
+            "key_issues": result.key_issues,
+            "pain_points": result.pain_points,
+            "resolution": result.resolution,
+            "sentiment": result.sentiment,
+            "outcomes": result.outcomes,
+            "strengths": result.strengths,
+            "weaknesses": result.weaknesses,
+            "missed_opportunities": result.missed_opportunities,
+            "topics": result.topics,
+            "agent_name": result.agent_name,
+            "customer_name": result.customer_name,
+            "customer_phone": result.customer_phone,
+        }
     )

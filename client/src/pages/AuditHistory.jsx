@@ -40,6 +40,7 @@ export default function AuditHistory() {
           <option value="">All statuses</option>
           <option value="pending">Pending</option>
           <option value="processing">Processing</option>
+          <option value="transcribed">Transcribed</option>
           <option value="completed">Completed</option>
           <option value="failed">Failed</option>
         </select>

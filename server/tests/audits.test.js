@@ -70,22 +70,22 @@ afterAll(async () => {
 });
 
 describe('POST /audits', () => {
-  it('runs the pipeline end to end and reaches completed with a valid stored result', async () => {
+  it('transcribes synchronously and lands on "transcribed", not yet scored', async () => {
     const headers = await registerAndLogin('audit-ok@example.com');
     const { categoryId, recordingId } = await setupCategoryInstructionAndRecording(headers);
 
     aiServiceClient.transcribe.mockResolvedValue({ text: 'the transcript', language: 'en', duration_seconds: 3, segments: [] });
-    aiServiceClient.audit.mockResolvedValue({ summary: 'Polite throughout.', score: 9, findings: [] });
 
     const response = await request(app).post('/audits').set(headers).send({ categoryId, recordingId });
 
     expect(response.status).toBe(201);
-    expect(response.body.status).toBe('completed');
-    expect(response.body.result).toEqual({ summary: 'Polite throughout.', score: 9, findings: [] });
-    expect(aiServiceClient.audit).toHaveBeenCalledWith('the transcript', 'Score politeness 1-10.');
+    expect(response.body.status).toBe('transcribed');
+    expect(response.body.transcript.text).toBe('the transcript');
+    expect(response.body.result).toBeNull();
+    expect(aiServiceClient.audit).not.toHaveBeenCalled();
   });
 
-  it('marks the job failed with a sanitized message and no partial result on AI-service failure', async () => {
+  it('marks the job failed with a sanitized message on a transcription failure', async () => {
     const headers = await registerAndLogin('audit-fail@example.com');
     const { categoryId, recordingId } = await setupCategoryInstructionAndRecording(headers);
 
@@ -100,29 +100,6 @@ describe('POST /audits', () => {
 
     const alerts = await AdminAlert.find({});
     expect(alerts).toHaveLength(0);
-  });
-
-  it('still fails the job with the same sanitized message, and raises exactly one admin alert, on a quota-exceeded AI-service failure', async () => {
-    const { AppError } = require('../src/errors');
-    const headers = await registerAndLogin('audit-quota@example.com');
-    const { categoryId, recordingId } = await setupCategoryInstructionAndRecording(headers);
-
-    aiServiceClient.transcribe.mockResolvedValue({ text: 't', language: 'en', duration_seconds: 1, segments: [] });
-    aiServiceClient.audit.mockRejectedValue(
-      new AppError('Groq audit request failed: quota exhausted', 429, 'provider_quota_exceeded')
-    );
-
-    const response = await request(app).post('/audits').set(headers).send({ categoryId, recordingId });
-
-    expect(response.status).toBe(201);
-    expect(response.body.status).toBe('failed');
-    expect(response.body.result).toBeNull();
-    expect(response.body.errorMessage).toBe('Audit processing failed');
-
-    const alerts = await AdminAlert.find({});
-    expect(alerts).toHaveLength(1);
-    expect(alerts[0].type).toBe('provider_quota_exceeded');
-    expect(alerts[0].resolved).toBe(false);
   });
 
   it('blocks a second concurrent run for the same recording with 409, but allows a re-run after completion', async () => {
@@ -146,7 +123,7 @@ describe('POST /audits', () => {
 
     const rerun = await request(app).post('/audits').set(headers).send({ categoryId, recordingId });
     expect(rerun.status).toBe(201);
-    expect(rerun.body.status).toBe('completed');
+    expect(rerun.body.status).toBe('transcribed');
   });
 
   it('rejects another user\'s recording with 404', async () => {
@@ -155,6 +132,76 @@ describe('POST /audits', () => {
     const { categoryId, recordingId } = await setupCategoryInstructionAndRecording(headersA);
 
     const response = await request(app).post('/audits').set(headersB).send({ categoryId, recordingId });
+    expect(response.status).toBe(404);
+  });
+});
+
+describe('POST /audits/:id/score', () => {
+  async function createTranscribed(headers) {
+    const { categoryId, recordingId } = await setupCategoryInstructionAndRecording(headers);
+    aiServiceClient.transcribe.mockResolvedValue({ text: 'the transcript', language: 'en', duration_seconds: 3, segments: [] });
+    const created = await request(app).post('/audits').set(headers).send({ categoryId, recordingId });
+    return created.body;
+  }
+
+  it('scores a transcribed job and reaches completed with a valid stored result', async () => {
+    const headers = await registerAndLogin('score-ok@example.com');
+    const job = await createTranscribed(headers);
+
+    aiServiceClient.audit.mockResolvedValue({ summary: 'Polite throughout.', score: 9, findings: [] });
+
+    const response = await request(app).post(`/audits/${job._id}/score`).set(headers);
+
+    expect(response.status).toBe(200);
+    expect(response.body.status).toBe('completed');
+    expect(response.body.result).toEqual({ summary: 'Polite throughout.', score: 9, findings: [] });
+    expect(aiServiceClient.audit).toHaveBeenCalledWith('the transcript', 'Score politeness 1-10.');
+  });
+
+  it('still fails the job with the same sanitized message, and raises exactly one admin alert, on a quota-exceeded AI-service failure', async () => {
+    const { AppError } = require('../src/errors');
+    const headers = await registerAndLogin('score-quota@example.com');
+    const job = await createTranscribed(headers);
+
+    aiServiceClient.audit.mockRejectedValue(
+      new AppError('Groq audit request failed: quota exhausted', 429, 'provider_quota_exceeded')
+    );
+
+    const response = await request(app).post(`/audits/${job._id}/score`).set(headers);
+
+    expect(response.status).toBe(200);
+    expect(response.body.status).toBe('failed');
+    expect(response.body.result).toBeNull();
+    expect(response.body.errorMessage).toBe('Audit processing failed');
+
+    const alerts = await AdminAlert.find({});
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].type).toBe('provider_quota_exceeded');
+    expect(alerts[0].resolved).toBe(false);
+  });
+
+  it('rejects scoring a job that is not yet transcribed with 409', async () => {
+    const headers = await registerAndLogin('score-notready@example.com');
+    const { categoryId, recordingId } = await setupCategoryInstructionAndRecording(headers);
+    const ownerId = (await request(app).get('/auth/me').set(headers)).body.id;
+    const pendingJob = await AuditJob.create({
+      recordingId,
+      instructionId: new mongoose.Types.ObjectId(),
+      categoryId,
+      ownerId,
+      status: 'pending',
+    });
+
+    const response = await request(app).post(`/audits/${pendingJob._id}/score`).set(headers);
+    expect(response.status).toBe(409);
+  });
+
+  it('rejects scoring another user\'s job with 404', async () => {
+    const headersA = await registerAndLogin('score-a@example.com');
+    const headersB = await registerAndLogin('score-b@example.com');
+    const job = await createTranscribed(headersA);
+
+    const response = await request(app).post(`/audits/${job._id}/score`).set(headersB);
     expect(response.status).toBe(404);
   });
 });
@@ -205,6 +252,7 @@ describe('GET /audits/export.csv', () => {
     aiServiceClient.transcribe.mockResolvedValue({ text: 't', language: 'en', duration_seconds: 1, segments: [] });
     aiServiceClient.audit.mockResolvedValue({ summary: 'export me', score: 7, findings: [] });
     const created = await request(app).post('/audits').set(headersA).send({ categoryId, recordingId });
+    await request(app).post(`/audits/${created.body._id}/score`).set(headersA);
 
     const csvA = await request(app).get('/audits/export.csv').set(headersA);
     expect(csvA.status).toBe(200);
@@ -224,7 +272,8 @@ describe('GET /audits/export.pdf', () => {
 
     aiServiceClient.transcribe.mockResolvedValue({ text: 't', language: 'en', duration_seconds: 1, segments: [] });
     aiServiceClient.audit.mockResolvedValue({ summary: 's', score: 5, findings: [] });
-    await request(app).post('/audits').set(headersA).send({ categoryId, recordingId });
+    const created = await request(app).post('/audits').set(headersA).send({ categoryId, recordingId });
+    await request(app).post(`/audits/${created.body._id}/score`).set(headersA);
 
     const pdfA = await request(app).get('/audits/export.pdf').set(headersA).buffer().parse((res, callback) => {
       res.setEncoding('binary');

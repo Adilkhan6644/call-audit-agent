@@ -8,6 +8,9 @@ export const MAX_UPLOAD_SIZE_BYTES = 100 * 1024 * 1024
 
 export const listRecordings = () => apiFetch('/recordings')
 
+/** apiFetch already returns a Blob for non-JSON responses — reused here for audio playback. */
+export const getRecordingAudioBlob = (id) => apiFetch(`/recordings/${id}/download`)
+
 /**
  * Uses XHR instead of fetch — fetch has no upload-progress event. Plain
  * XHR is enough for a single progress callback, no library needed.
